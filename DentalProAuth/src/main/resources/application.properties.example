@@ -1,0 +1,63 @@
+
+# ==================================================
+# DENTALCARE - CONFIGURATION DE L'APPLICATION
+# ==================================================
+
+# ==================================================
+# MODULE GESTION DES PATIENTS
+# ==================================================
+
+# Repository
+
+dao.patientDao=ma.dentalPro.repository.mySql.patient.PatientRepoImpl
+
+dao.antecedentDao=ma.dentalPro.repository.mySql.patient.AntecedentRepoImpl
+
+dao.dossierMedicalDao=ma.dentalPro.repository.mySql.patient.DossierMedicalRepoImpl
+
+# Services
+
+service.patient=ma.dentalPro.service.patient.impl.PatientServiceImpl
+
+service.antecedent=ma.dentalPro.service.patient.impl.AntecedentServiceImpl
+
+service.dossierMedical=ma.dentalPro.service.patient.impl.DossierMedicalServiceImpl
+
+service.patientRegistration=ma.dentalPro.service.patient.impl.PatientRegistrationServiceImpl
+
+service.patientFormValidator=ma.dentalPro.service.patient.impl.PatientFormValidatorImpl
+
+# Controller
+
+controller.patientController=ma.dentalPro.ui.modules.patient.controller.impl.PatientControllerImpl
+
+# ==================================================
+# MODULE AUTHENTIFICATION
+# ==================================================
+
+# Repository
+
+dao.userDao=ma.dentalPro.repository.mySql.security.UserRepoImpl
+
+dao.roleDao=ma.dentalPro.repository.mySql.security.RoleRepoImpl
+
+# Services
+
+service.loginFormValidator=ma.dentalPro.service.security.authentication.impl.LoginFormValidatorImpl
+
+service.passwordEncoder=ma.dentalPro.service.security.authentication.impl.BCryptPasswordEncoder
+
+service.authService=ma.dentalPro.service.security.authentication.impl.AuthServiceImpl
+
+# Controller
+
+controller.loginController=ma.dentalPro.ui.modules.authentication.controller.impl.LoginControllerImpl
+
+# ==================================================
+# CONFIGURATION MYSQL
+# ==================================================
+
+dataSource.driver=com.mysql.cj.jdbc.Driver
+dataSource.url=jdbc:mysql://localhost:3306/dentalProAuthDB
+dataSource.user=root
+dataSource.pass="votre mot de pass sql "

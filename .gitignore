@@ -1,0 +1,21 @@
+# IntelliJ
+.idea/
+*.iml
+
+# Maven
+target/
+
+# Java
+*.class
+out/
+
+# Configuration MySQL
+application.properties
+.env
+
+# Logs
+*.log
+
+# Sauvegardes
+*.bak
+*.dump
