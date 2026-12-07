@@ -11,6 +11,7 @@ import ma.dentalPro.ui.view.palette.Theme;
 public final class AppSidebar extends JPanel {
 
     private final Map<String, JButton> buttons = new LinkedHashMap<>();
+    private final Map<String, Theme.Symbol> icons = new LinkedHashMap<>();
 
     public AppSidebar(Consumer<String> navigation) {
         super(new BorderLayout());
@@ -27,6 +28,7 @@ public final class AppSidebar extends JPanel {
         menu.setOpaque(false);
         menu.setBorder(BorderFactory.createEmptyBorder(Theme.SPACE_MD, 0, 0, 0));
         addItem(menu, "PATIENTS", "Patients", Theme.Symbol.PATIENT, navigation);
+        addItem(menu, "AGENDA", "Agenda", Theme.Symbol.CALENDAR, navigation);
         var holder = new JPanel(new BorderLayout());
         holder.setOpaque(false); holder.add(menu, BorderLayout.NORTH);
         add(holder, BorderLayout.CENTER);
@@ -38,7 +40,9 @@ public final class AppSidebar extends JPanel {
             var active = name.equals(page);
             button.setBackground(active ? Theme.ACCENT : Theme.SIDEBAR);
             button.setForeground(Theme.SIDEBAR_TEXT);
-            button.setIcon(Theme.symbol(Theme.Symbol.PATIENT, 20, Theme.SIDEBAR_TEXT));
+            // Chaque bouton garde sa propre icône.
+            button.setIcon(Theme.symbol(icons.getOrDefault(name, Theme.Symbol.PATIENT),
+                    20, Theme.SIDEBAR_TEXT));
         });
     }
 
@@ -65,6 +69,7 @@ public final class AppSidebar extends JPanel {
             }
         });
         button.addActionListener(event -> { select(id); navigation.accept(id); });
+        icons.put(id, icon);
         buttons.put(id, button);
         menu.add(button);
     }

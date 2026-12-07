@@ -16,6 +16,8 @@ import ma.dentalPro.service.security.authentication.api.AuthService;
 
 import ma.dentalPro.ui.modules.authentication.controller.api.LoginController;
 import ma.dentalPro.ui.modules.authentication.view.CurrentUserProfilePanel;
+import ma.dentalPro.ui.modules.agenda.controller.api.AgendaController;
+import ma.dentalPro.ui.modules.agenda.view.AgendaPage;
 import ma.dentalPro.ui.modules.patient.controller.api.PatientController;
 
 import ma.dentalPro.ui.view.palette.Theme;
@@ -44,6 +46,7 @@ public class PatientWorkspaceFrame extends JFrame
     private final AppSidebar sidebar;
 
     private final javax.swing.Timer sessionTimer;
+    private AgendaPage agendaPage;
 
     // Constructeur
     public PatientWorkspaceFrame(
@@ -514,6 +517,7 @@ public class PatientWorkspaceFrame extends JFrame
         switch (page) {
 
             case PATIENTS -> showPatients();
+            case "AGENDA" -> showAgenda();
 
             case "PROFILE" -> showCurrentProfile();
 
@@ -644,6 +648,18 @@ public class PatientWorkspaceFrame extends JFrame
     }
 
     // Afficher le profil utilisateur
+    private void showAgenda() {
+        try {
+            agendaPage = new AgendaPage(principal, controller,
+                    ApplicationContext.getInstance().getBean(AgendaController.class));
+            showPage("AGENDA", agendaPage.view());
+            sidebar.select("AGENDA");
+            contextSidebar.setActions(agendaPage.contextButtons());
+            contextSidebar.setVisible(true);
+        } catch (RuntimeException exception) {
+            Alert.error(this, errorMessage(exception, "Impossible d'ouvrir l'agenda."));
+        }
+    }
     private void showCurrentProfile() {
 
         var profile = new CurrentUserProfilePanel(

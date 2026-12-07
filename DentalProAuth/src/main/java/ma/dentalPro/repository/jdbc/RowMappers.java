@@ -1,4 +1,6 @@
 package ma.dentalPro.repository.jdbc;
+import ma.dentalPro.domain.agenda.Indisponibilite;
+import ma.dentalPro.domain.agenda.RendezVous;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -139,5 +141,50 @@ public final class RowMappers {
         }
         return utilisateur;
     }
+    // ===================== MODULE AGENDA (Laila) =====================
 
+    public static RendezVous toRendezVous(ResultSet resultSet) throws SQLException {
+        var patient = new Patient();
+        patient.setIdPatient(resultSet.getLong("id_patient"));
+        patient.setNom(resultSet.getString("patient_nom"));
+        patient.setPrenom(resultSet.getString("patient_prenom"));
+        patient.setTelephone(resultSet.getString("patient_telephone"));
+
+        var dossier = new DossierMedical();
+        dossier.setIdDossier(resultSet.getLong("id_dossier"));
+        dossier.setNumeroDossier(resultSet.getString("numero_dossier"));
+        dossier.setPatientProprietaire(patient);
+
+        var medecin = new Medecin();
+        medecin.setId(resultSet.getLong("id_medecin"));
+        medecin.setNom(resultSet.getString("medecin_nom"));
+        medecin.setPrenom(resultSet.getString("medecin_prenom"));
+
+        var arrivee = resultSet.getTimestamp("heure_arrivee");
+        return RendezVous.builder()
+                .idRdv(resultSet.getLong("id_rdv"))
+                .dossier(dossier)
+                .medecin(medecin)
+                .debut(resultSet.getTimestamp("debut").toLocalDateTime())
+                .fin(resultSet.getTimestamp("fin").toLocalDateTime())
+                .motif(resultSet.getString("motif"))
+                .statut(StatutRdv.valueOf(resultSet.getString("statut")))
+                .heureArrivee(arrivee == null ? null : arrivee.toLocalDateTime())
+                .build();
+    }
+
+    public static Indisponibilite toIndisponibilite(ResultSet resultSet) throws SQLException {
+        var medecin = new Medecin();
+        medecin.setId(resultSet.getLong("id_medecin"));
+        medecin.setNom(resultSet.getString("medecin_nom"));
+        medecin.setPrenom(resultSet.getString("medecin_prenom"));
+
+        return Indisponibilite.builder()
+                .idIndisponibilite(resultSet.getLong("id_indisponibilite"))
+                .medecin(medecin)
+                .debut(resultSet.getTimestamp("debut").toLocalDateTime())
+                .fin(resultSet.getTimestamp("fin").toLocalDateTime())
+                .motif(resultSet.getString("motif"))
+                .build();
+    }
 }

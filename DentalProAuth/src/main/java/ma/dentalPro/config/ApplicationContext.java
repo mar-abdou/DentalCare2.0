@@ -21,6 +21,13 @@ import ma.dentalPro.service.security.authentication.api.PasswordEncoder;
 import ma.dentalPro.service.shared.transaction.JdbcTransactionManager;
 import ma.dentalPro.ui.modules.authentication.controller.api.LoginController;
 import ma.dentalPro.ui.modules.patient.controller.api.PatientController;
+import ma.dentalPro.repository.api.agenda.IndisponibiliteRepo;
+import ma.dentalPro.repository.api.agenda.RendezVousRepo;
+import ma.dentalPro.service.agenda.api.FileAttenteService;
+import ma.dentalPro.service.agenda.api.IndisponibiliteService;
+import ma.dentalPro.service.agenda.api.RendezVousFormValidator;
+import ma.dentalPro.service.agenda.api.RendezVousService;
+import ma.dentalPro.ui.modules.agenda.controller.api.AgendaController;
 
 // Factory - Singleton
 public class ApplicationContext {
@@ -57,6 +64,14 @@ public class ApplicationContext {
             var passwordEncoderClassName = requiredProperty(props, "service.passwordEncoder");
             var authServiceClassName = requiredProperty(props, "service.authService");
             var loginControllerClassName = requiredProperty(props, "controller.loginController");
+            // ===== MODULE AGENDA =====
+            var rdvRepoClassName = requiredProperty(props, "dao.rdvDao");
+            var indisponibiliteRepoClassName = requiredProperty(props, "dao.indisponibiliteDao");
+            var rdvFormValidatorClassName = requiredProperty(props, "service.rdvFormValidator");
+            var rdvServiceClassName = requiredProperty(props, "service.rdv");
+            var indisponibiliteServiceClassName = requiredProperty(props, "service.indisponibilite");
+            var fileAttenteServiceClassName = requiredProperty(props, "service.fileAttente");
+            var agendaControllerClassName = requiredProperty(props, "controller.agendaController");
 
             var cPatientRepo = Class.forName(patientRepoClassName);
             var cAntecedentRepo = Class.forName(antecedentRepoClassName);
@@ -73,6 +88,13 @@ public class ApplicationContext {
             var cPasswordEncoder = Class.forName(passwordEncoderClassName);
             var cAuthService = Class.forName(authServiceClassName);
             var cLoginController = Class.forName(loginControllerClassName);
+            var cRdvRepo = Class.forName(rdvRepoClassName);
+            var cIndisponibiliteRepo = Class.forName(indisponibiliteRepoClassName);
+            var cRdvFormValidator = Class.forName(rdvFormValidatorClassName);
+            var cRdvService = Class.forName(rdvServiceClassName);
+            var cIndisponibiliteService = Class.forName(indisponibiliteServiceClassName);
+            var cFileAttenteService = Class.forName(fileAttenteServiceClassName);
+            var cAgendaController = Class.forName(agendaControllerClassName);
 
             connection = JdbcConnectionFactory.createConnection(props);
 
@@ -151,6 +173,54 @@ public class ApplicationContext {
                                                 AuthService.class,
                                                 PatientController.class)
                                         .newInstance(authService, controller);
+            // ===================== MODULE AGENDA =====================
+            RendezVousRepo rdvRepo = (RendezVousRepo)cRdvRepo
+                    .getDeclaredConstructor(Connection.class)
+                    .newInstance(connection);
+            IndisponibiliteRepo indisponibiliteRepo = (IndisponibiliteRepo)cIndisponibiliteRepo
+                    .getDeclaredConstructor(Connection.class)
+                    .newInstance(connection);
+            RendezVousFormValidator rdvFormValidator = (RendezVousFormValidator)cRdvFormValidator
+                    .getDeclaredConstructor()
+                    .newInstance();
+            RendezVousService rdvService = (RendezVousService)cRdvService
+                    .getDeclaredConstructor(
+                            RendezVousRepo.class,
+                            IndisponibiliteRepo.class,
+                            DossierMedicalRepo.class,
+                            RendezVousFormValidator.class,
+                            JdbcTransactionManager.class)
+                    .newInstance(
+                            rdvRepo, indisponibiliteRepo, dossierMedicalRepo,
+                            rdvFormValidator, transactionManager);
+            IndisponibiliteService indisponibiliteService =
+                    (IndisponibiliteService)cIndisponibiliteService
+                            .getDeclaredConstructor(
+                                    IndisponibiliteRepo.class,
+                                    RendezVousRepo.class,
+                                    RendezVousFormValidator.class,
+                                    JdbcTransactionManager.class)
+                            .newInstance(
+                                    indisponibiliteRepo, rdvRepo,
+                                    rdvFormValidator, transactionManager);
+            FileAttenteService fileAttenteService = (FileAttenteService)cFileAttenteService
+                    .getDeclaredConstructor(
+                            RendezVousRepo.class,
+                            RendezVousService.class)
+                    .newInstance(rdvRepo, rdvService);
+            AgendaController agendaController = (AgendaController)cAgendaController
+                    .getDeclaredConstructor(
+                            RendezVousService.class,
+                            IndisponibiliteService.class,
+                            FileAttenteService.class)
+                    .newInstance(rdvService, indisponibiliteService, fileAttenteService);
+            beansByClass.put(RendezVousRepo.class, rdvRepo);
+            beansByClass.put(IndisponibiliteRepo.class, indisponibiliteRepo);
+            beansByClass.put(RendezVousFormValidator.class, rdvFormValidator);
+            beansByClass.put(RendezVousService.class, rdvService);
+            beansByClass.put(IndisponibiliteService.class, indisponibiliteService);
+            beansByClass.put(FileAttenteService.class, fileAttenteService);
+            beansByClass.put(AgendaController.class, agendaController);
             beansByClass.put(Connection.class, connection);
             beansByClass.put(PatientRepo.class, repo);
             beansByClass.put(AntecedentRepo.class, antecedentRepo);

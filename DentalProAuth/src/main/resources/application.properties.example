@@ -60,4 +60,4 @@ controller.loginController=ma.dentalPro.ui.modules.authentication.controller.imp
 dataSource.driver=com.mysql.cj.jdbc.Driver
 dataSource.url=jdbc:mysql://localhost:3306/dentalProAuthDB
 dataSource.user=root
-dataSource.pass="votre mot de pass sql "
+dataSource.pass=YOUR_DATABASE_PASSWORD
