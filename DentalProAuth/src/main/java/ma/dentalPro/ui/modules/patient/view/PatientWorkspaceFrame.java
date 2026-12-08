@@ -514,6 +514,15 @@ public class PatientWorkspaceFrame extends JFrame
         switch (page) {
 
             case PATIENTS -> showPatients();
+            case "DOCUMENTS" -> showPage(
+                    "DOCUMENTS",
+                    new ma.dentalPro.ui.modules.documents.DocumentsView(
+                            ApplicationContext.getInstance().getBean(
+                                    ma.dentalPro.ui.modules.documents.DocumentController.class
+                            ),
+                            isDoctor()
+                    )
+            );
 
             case "PROFILE" -> showCurrentProfile();
 
