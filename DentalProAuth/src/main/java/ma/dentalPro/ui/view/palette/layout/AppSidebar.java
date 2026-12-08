@@ -27,6 +27,7 @@ public final class AppSidebar extends JPanel {
         menu.setOpaque(false);
         menu.setBorder(BorderFactory.createEmptyBorder(Theme.SPACE_MD, 0, 0, 0));
         addItem(menu, "PATIENTS", "Patients", Theme.Symbol.PATIENT, navigation);
+        addItem(menu, "DOCUMENTS", "Documents", Theme.Symbol.PATIENT, navigation);
         var holder = new JPanel(new BorderLayout());
         holder.setOpaque(false); holder.add(menu, BorderLayout.NORTH);
         add(holder, BorderLayout.CENTER);

@@ -33,6 +33,7 @@ public class ApplicationContext {
     Map<Class<?>, Object> beansByClass = new HashMap<>();
     private Connection connection;
     private String initializationError;
+    private Connection documentsConnection;
 
     private ApplicationContext() {
 
@@ -75,6 +76,7 @@ public class ApplicationContext {
             var cLoginController = Class.forName(loginControllerClassName);
 
             connection = JdbcConnectionFactory.createConnection(props);
+            documentsConnection = JdbcConnectionFactory.createConnection(props);
 
             PatientRepo repo = (PatientRepo)cPatientRepo
                                         .getDeclaredConstructor(Connection.class)
@@ -167,6 +169,33 @@ public class ApplicationContext {
             beansByClass.put(LoginFormValidator.class, validator);
             beansByClass.put(PasswordEncoder.class, passwordEncoder);
             beansByClass.put(AuthService.class, authService);
+            var documentRepo =
+                    new ma.dentalPro.repository.mySql.documents
+                            .JdbcDocumentRepository(documentsConnection);
+            var documentService =
+                    new ma.dentalPro.service.documents.DocumentServiceImpl(
+                            documentRepo,
+                            authService,
+                            new JdbcTransactionManager(documentsConnection)
+                    );
+            var documentController =
+                    new ma.dentalPro.ui.modules.documents
+                            .DocumentController(documentService);
+            beansByClass.put(
+                    ma.dentalPro.repository.api.documents.DocumentRepository.class,
+                    documentRepo
+            );
+
+            beansByClass.put(
+                    ma.dentalPro.service.documents.DocumentService.class,
+                    documentService
+            );
+
+            beansByClass.put(
+                    ma.dentalPro.ui.modules.documents.DocumentController.class,
+                    documentController
+            );
+
             beansByClass.put(LoginController.class, loginController);
 
 
@@ -303,15 +332,23 @@ public class ApplicationContext {
     }
 
     private void closeConnection() {
-        if (connection == null) {
-            return;
-        }
-        try {
-            if (!connection.isClosed()) {
-                connection.close();
+
+        for (Connection conn : new Connection[]{
+                documentsConnection, connection}) {
+
+            if (conn == null) {
+                continue;
             }
-        } catch (SQLException e) {
-            System.err.println("Error while closing JDBC connection : " + e.getMessage());
+
+            try {
+                if (!conn.isClosed()) {
+                    conn.close();
+                }
+            } catch (SQLException e) {
+                System.err.println(
+                        "Erreur fermeture JDBC : " + e.getMessage()
+                );
+            }
         }
     }
 
