@@ -25,7 +25,7 @@
 
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-    <!-- Version Java : JDK 21 LTS -->
+    <!-- Cible d'exécution Java, indépendante du JDK utilisé par Maven -->
 
     <java.version>21</java.version>
 
@@ -58,6 +58,11 @@
   <!-- ========================================== -->
 
   <dependencies>
+    <dependency>
+      <groupId>org.eclipse.angus</groupId>
+      <artifactId>jakarta.mail</artifactId>
+      <version>2.0.5</version>
+    </dependency>
 
     <!-- Connexion Java avec MySQL -->
 
@@ -97,6 +102,19 @@
 
     </dependency>
 
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>5.13.4</version>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <version>2.3.232</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <!-- ========================================== -->
@@ -125,8 +143,14 @@
 
     <plugins>
 
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.5.4</version>
+      </plugin>
+
       <!-- ================================== -->
-      <!-- COMPILATION JAVA 21                -->
+      <!-- COMPILATION CIBLE JAVA 21          -->
       <!-- ================================== -->
 
       <plugin>
@@ -196,6 +220,7 @@
               </createDependencyReducedPom>
 
               <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
 
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
 
@@ -272,7 +297,7 @@
       </plugin>
 
       <!-- ================================== -->
-      <!-- VERIFICATION DU JDK 21             -->
+      <!-- VERIFICATION DU JDK DE BUILD       -->
       <!-- ================================== -->
 
       <plugin>
@@ -287,7 +312,7 @@
 
           <execution>
 
-            <id>verifier-jdk-21</id>
+            <id>verifier-jdk</id>
 
             <goals>
 
@@ -301,10 +326,10 @@
 
                 <requireJavaVersion>
 
-                  <version>[21,22)</version>
+                  <version>[21,22),[27,28)</version>
 
                   <message>
-                    DentalPro doit être construit avec le JDK 21.
+                    DentalPro doit être construit avec le JDK 27 ou le JDK 21.
                   </message>
 
                 </requireJavaVersion>

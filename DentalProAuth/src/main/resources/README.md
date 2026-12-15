@@ -194,12 +194,12 @@ Les clés étrangères utilisent des règles de suppression cohérentes avec le 
 
 ## Prérequis
 
-- JDK 27 ;
+- JDK 27 pour l'environnement de travail (JDK 21 également accepté par Maven) ;
 - Maven 3.9 ou version compatible ;
 - MySQL 8 ;
 - IntelliJ IDEA ou un autre IDE Java.
 
-Le `pom.xml` refuse la compilation avec une version de Java différente de 27.
+Le `pom.xml` accepte les JDK 27 et 21 pour la compilation. Le JAR produit cible Java 21.
 
 ## Installation
 

@@ -7,6 +7,7 @@ import ma.dentalPro.ui.view.palette.Theme;
 /** Champ mot de passe thématisé avec commande afficher/masquer intégrée. */
 public final class PasswordInputPanel extends JPanel {
     private final CustomPasswordField field;
+    private final JToggleButton visible;
 
     public PasswordInputPanel(String hint) {
         setLayout(null);
@@ -23,7 +24,7 @@ public final class PasswordInputPanel extends JPanel {
         field.setAlignmentX(0.5f);
         field.setAlignmentY(0.5f);
 
-        var visible = new JToggleButton(Theme.symbol(Theme.Symbol.DETAILS, 17, Theme.TEXT_MUTED));
+        visible = new JToggleButton(Theme.symbol(Theme.Symbol.DETAILS, 17, Theme.TEXT_MUTED));
         visible.setToolTipText("Afficher ou masquer le mot de passe");
         visible.setPreferredSize(new Dimension(42, 42));
         visible.setMinimumSize(new Dimension(42, 42));
@@ -60,4 +61,11 @@ public final class PasswordInputPanel extends JPanel {
 
     public char[] getPassword() { return field.getPassword(); }
     public CustomPasswordField getField() { return field; }
+
+    public void clearPassword() {
+        field.setText("");
+        if (visible.isSelected()) {
+            visible.doClick(0);
+        }
+    }
 }

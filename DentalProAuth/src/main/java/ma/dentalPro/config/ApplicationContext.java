@@ -9,6 +9,15 @@ import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import ma.dentalPro.repository.mySql.security.PasswordRecoveryRepository;
+import ma.dentalPro.repository.mySql.security.AccountStatisticsRepoImpl;
+import ma.dentalPro.service.security.administration.AdministrationService;
+import ma.dentalPro.service.security.authentication.impl.PasswordRecoveryService;
+import ma.dentalPro.service.security.authentication.mail.SmtpRecoveryMailer;
+import ma.dentalPro.ui.modules.authentication.controller.impl.LoginControllerImpl;
 import ma.dentalPro.repository.api.patient.AntecedentRepo;
 import ma.dentalPro.repository.api.patient.DossierMedicalRepo;
 import ma.dentalPro.repository.api.patient.PatientRepo;
@@ -151,6 +160,17 @@ public class ApplicationContext {
                                                 AuthService.class,
                                                 PatientController.class)
                                         .newInstance(authService, controller);
+            if (loginController instanceof LoginControllerImpl desktopLogin) {
+                var administration = new AdministrationService(authService, new AccountStatisticsRepoImpl(connection));
+                desktopLogin.setAdministrationService(administration);
+                beansByClass.put(AdministrationService.class, administration);
+                var delivery = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.SECONDS,
+                        new ArrayBlockingQueue<>(32), Thread.ofPlatform().daemon().name("recovery-mail").factory());
+                var recovery = new PasswordRecoveryService(
+                        new PasswordRecoveryRepository(() -> JdbcConnectionFactory.createConnection(props)),
+                        passwordEncoder, SmtpRecoveryMailer.fromConfiguration(props), delivery);
+                desktopLogin.setRecoveryService(recovery);
+            }
             beansByClass.put(Connection.class, connection);
             beansByClass.put(PatientRepo.class, repo);
             beansByClass.put(AntecedentRepo.class, antecedentRepo);

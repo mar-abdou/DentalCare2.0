@@ -3,7 +3,9 @@ package ma.dentalPro.ui.modules.authentication.view;
 import java.awt.*;
 import java.time.LocalDate;
 import java.util.StringJoiner;
+import java.util.function.Consumer;
 import javax.swing.*;
+import ma.dentalPro.domain.enums.RoleType;
 import ma.dentalPro.dto.security.authentication.UserProfileDto;
 import ma.dentalPro.dto.security.authentication.UserProfileUpdateRequest;
 import ma.dentalPro.service.security.authentication.api.AuthService;
@@ -14,8 +16,8 @@ import ma.dentalPro.ui.view.palette.fields.CustomTextField;
 
 /** Profil personnel complet et informations de la session connectée. */
 public final class CurrentUserProfilePanel extends JPanel {
-    private final AuthService service;
-    private final Runnable profileChanged;
+    private final Consumer<UserProfileUpdateRequest> saveAction;
+    private final Runnable passwordAction;
     private final CustomTextField nom = field("Nom");
     private final CustomTextField prenom = field("Prénom");
     private final CustomTextField email = field("Email");
@@ -24,12 +26,31 @@ public final class CurrentUserProfilePanel extends JPanel {
     private final CustomTextField adresse = field("Adresse");
     private final CustomDateField naissance = birthDateField();
     private UserProfileDto profile;
+    private final JPanel editActions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 
     public CurrentUserProfilePanel(AuthService service, Runnable profileChanged) {
         super(new BorderLayout(Theme.SPACE_MD, Theme.SPACE_MD));
-        this.service = service;
-        this.profileChanged = profileChanged;
+        this.saveAction = request -> {
+            profile = service.updateCurrentProfile(request);
+            setEditable(false);
+            profileChanged.run();
+            Alert.success(this, "Profil mis à jour avec succès.");
+        };
+        this.passwordAction = () -> PasswordChangeDialog.show(this, service);
         this.profile = service.getCurrentProfile();
+        build();
+    }
+
+    public CurrentUserProfilePanel(UserProfileDto profile, Consumer<UserProfileUpdateRequest> saveAction,
+                                   Runnable passwordAction) {
+        super(new BorderLayout(Theme.SPACE_MD, Theme.SPACE_MD));
+        this.profile = profile;
+        this.saveAction = saveAction;
+        this.passwordAction = passwordAction;
+        build();
+    }
+
+    private void build() {
         setBackground(Theme.BACKGROUND);
         setBorder(BorderFactory.createEmptyBorder(Theme.SPACE_MD, Theme.SPACE_LG,
                 Theme.SPACE_MD, Theme.SPACE_LG));
@@ -50,11 +71,17 @@ public final class CurrentUserProfilePanel extends JPanel {
         actions.setOpaque(false);
         var password = Theme.actionButton("Changer le mot de passe", Theme.Symbol.PASSWORD, false);
         var edit = Theme.actionButton("Modifier mes informations", Theme.Symbol.EDIT, true);
-        password.addActionListener(event -> PasswordChangeDialog.show(this, service));
+        password.addActionListener(event -> passwordAction.run());
         edit.addActionListener(event -> setEditable(true));
         actions.add(password); actions.add(edit);
-        header.add(title, BorderLayout.WEST);
-        header.add(actions, BorderLayout.EAST);
+        if (profile.role() == RoleType.ADMIN) {
+            title.setFont(Theme.font(Font.BOLD, 25));
+            header.add(title, BorderLayout.NORTH);
+            header.add(actions, BorderLayout.SOUTH);
+        } else {
+            header.add(title, BorderLayout.WEST);
+            header.add(actions, BorderLayout.EAST);
+        }
         return header;
     }
 
@@ -63,10 +90,12 @@ public final class CurrentUserProfilePanel extends JPanel {
         content.setBackground(Theme.BACKGROUND);
         content.add(buildSessionCard(), BorderLayout.WEST);
 
-        var details = new JPanel(new GridLayout(1, 2, Theme.SPACE_LG, 0));
+        boolean stacked = profile.role() == RoleType.ADMIN;
+        var details = new JPanel(stacked ? new BorderLayout(0, Theme.SPACE_MD)
+                : new GridLayout(1, 2, Theme.SPACE_LG, 0));
         details.setOpaque(false);
-        details.add(buildPersonalCard());
-        details.add(buildProfessionalCard());
+        details.add(buildPersonalCard(), BorderLayout.NORTH);
+        details.add(buildProfessionalCard(), BorderLayout.CENTER);
         content.add(details, BorderLayout.CENTER);
 
         var scroll = new JScrollPane(content);
@@ -89,7 +118,7 @@ public final class CurrentUserProfilePanel extends JPanel {
         name.setFont(Theme.font(java.awt.Font.BOLD, 21));
         name.setForeground(Theme.TEXT);
         name.setAlignmentX(CENTER_ALIGNMENT);
-        var role = new JLabel(profile.role() == null ? "Aucun rôle" : profile.role().name(), JLabel.CENTER);
+        var role = new JLabel(roleLabel(), JLabel.CENTER);
         role.setFont(Theme.font(java.awt.Font.BOLD, 14));
         role.setForeground(Theme.ACCENT);
         role.setAlignmentX(CENTER_ALIGNMENT);
@@ -117,19 +146,20 @@ public final class CurrentUserProfilePanel extends JPanel {
         addField(card, "CIN", cin, Theme.Symbol.ID_CARD);
         addField(card, "Adresse", adresse, Theme.Symbol.ADDRESS);
         addField(card, "Date de naissance", naissance, Theme.Symbol.CALENDAR);
-        var actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        actions.setOpaque(false);
+        editActions.setOpaque(false);
         var cancel = Theme.actionButton("Annuler", Theme.Symbol.CANCEL_ACTION, false);
         var save = Theme.actionButton("Enregistrer", Theme.Symbol.SAVE, true);
         cancel.addActionListener(event -> { fill(); setEditable(false); });
         save.addActionListener(event -> saveProfile());
-        actions.add(cancel); actions.add(save); card.add(actions);
+        editActions.add(cancel);
+        editActions.add(save);
+        card.add(editActions);
         return card;
     }
 
     private JPanel buildProfessionalCard() {
         var card = card("Informations professionnelles", Theme.Symbol.WORK);
-        card.add(valueLine("Rôle applicatif", display(profile.role()), Theme.Symbol.PROFILE));
+        card.add(valueLine("Rôle applicatif", roleLabel(), Theme.Symbol.PROFILE));
         card.add(valueLine("Date de naissance", Theme.formatDate(profile.dateNaissance()), Theme.Symbol.CALENDAR));
         card.add(valueLine("Avatar", display(profile.avatar()), Theme.Symbol.PROFILE));
         profile.informationsProfessionnelles().forEach((label, value) ->
@@ -190,11 +220,9 @@ public final class CurrentUserProfilePanel extends JPanel {
 
     private void saveProfile() {
         try {
-            profile = service.updateCurrentProfile(new UserProfileUpdateRequest(nom.getText(), prenom.getText(),
+            saveAction.accept(new UserProfileUpdateRequest(nom.getText(), prenom.getText(),
                     email.getText(), adresse.getText(), cin.getText(), telephone.getText(),
                     profile.sexe(), naissance.getDate()));
-            setEditable(false); profileChanged.run();
-            Alert.success(this, "Profil mis à jour avec succès.");
         } catch (RuntimeException exception) {
             Alert.error(this, exception.getMessage());
         }
@@ -208,10 +236,24 @@ public final class CurrentUserProfilePanel extends JPanel {
     }
 
     private void setEditable(boolean editable) {
+        if (profile.role() == RoleType.ADMIN) {
+            editActions.setVisible(editable);
+            naissance.getField().setDisabledTextColor(Theme.TEXT);
+        }
         for (var field : new CustomTextField[]{nom, prenom, email, telephone, cin, adresse}) {
+            if (profile.role() == RoleType.ADMIN) field.setDisabledTextColor(Theme.TEXT);
             field.setEditable(editable); field.setEnabled(editable);
         }
         naissance.setEditable(editable);
+    }
+
+    private String roleLabel() {
+        if (profile.role() == null) return "Aucun rôle";
+        return switch (profile.role()) {
+            case ADMIN -> "Administrateur";
+            case MEDECIN -> "Médecin";
+            case SECRETAIRE -> "Secrétaire";
+        };
     }
 
     private Theme.Symbol professionalSymbol(String label) {

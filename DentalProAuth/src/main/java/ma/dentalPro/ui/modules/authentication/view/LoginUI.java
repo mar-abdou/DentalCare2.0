@@ -9,27 +9,35 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import ma.dentalPro.ui.modules.authentication.controller.api.LoginController;
 import ma.dentalPro.ui.view.palette.Theme;
-import ma.dentalPro.ui.view.palette.alert.Alert;
 import ma.dentalPro.ui.view.palette.fields.CustomPasswordField;
 import ma.dentalPro.ui.view.palette.fields.CustomTextField;
 import ma.dentalPro.ui.view.palette.fields.PasswordInputPanel;
 
 public class LoginUI extends JFrame {
-    private static final String LAST_LOGIN_KEY = "lastSuccessfulLogin";
-    private static final String REMEMBER_ME_KEY = "rememberMe";
-    private static final Preferences PREFERENCES = Preferences.userNodeForPackage(LoginUI.class);
-
+    private final RememberedLogin rememberedLogin;
     private final LoginController controller;
     private JTextField loginField;
+    private PasswordInputPanel passwordInput;
     private JPasswordField passwordField;
     private JLabel loginError;
     private JLabel passwordError;
-    private JLabel globalError;
+    private JTextArea globalMessage;
     private JButton loginButton;
     private JCheckBox rememberMe;
+    private final JButton recoveryLink = new JButton("Mot de passe oublié ?");
+
+    public void enableRecovery(Runnable openDialog) {
+        recoveryLink.addActionListener(event -> openDialog.run());
+        recoveryLink.setVisible(true);
+    }
 
     public LoginUI(LoginController controller) {
+        this(controller, new RememberedLogin(() -> Preferences.userNodeForPackage(LoginUI.class)));
+    }
+
+    LoginUI(LoginController controller, RememberedLogin rememberedLogin) {
         this.controller = controller;
+        this.rememberedLogin = rememberedLogin;
         Theme.install();
 
         setTitle("DentalPro — Authentification");
@@ -39,7 +47,9 @@ public class LoginUI extends JFrame {
         setLocationRelativeTo(null);
         setResizable(false);
         setContentPane(buildRoot());
-        restoreRememberedCredentials();
+        String username = rememberedLogin.read();
+        rememberMe.setSelected(!username.isBlank());
+        loginField.setText(username);
 
         installKeyBindings();
         getRootPane().setDefaultButton(loginButton);
@@ -65,7 +75,7 @@ public class LoginUI extends JFrame {
 
         loginError.setText(errors.getOrDefault("login", " "));
         passwordError.setText(errors.getOrDefault("password", " "));
-        globalError.setText(errors.getOrDefault("_global", " "));
+        showGlobalMessage(errors.getOrDefault("_global", ""), Theme.ERROR);
         Theme.showFieldError((CustomTextField) loginField, errors.containsKey("login"));
         Theme.showFieldError((CustomPasswordField) passwordField, errors.containsKey("password"));
     }
@@ -73,33 +83,35 @@ public class LoginUI extends JFrame {
     public void clearErrors() {
         loginError.setText(" ");
         passwordError.setText(" ");
-        globalError.setText(" ");
+        globalMessage.setText("");
         Theme.showFieldError((CustomTextField) loginField, false);
         Theme.showFieldError((CustomPasswordField) passwordField, false);
     }
 
     public void showGlobalError(String message) {
-        globalError.setText(message == null || message.isBlank() ? "Erreur d'authentification" : message);
+        showGlobalMessage(message == null || message.isBlank() ? "Erreur d'authentification" : message, Theme.ERROR);
+    }
+
+    public void setSigningIn(boolean busy) {
+        loginButton.setEnabled(!busy);
+        loginButton.setText(busy ? "Connexion…" : "Se connecter");
+        loginField.setEnabled(!busy);
+        passwordField.setEnabled(!busy);
+        rememberMe.setEnabled(!busy);
+        recoveryLink.setEnabled(!busy);
+        if (busy) passwordInput.clearPassword();
+    }
+
+    private void showGlobalMessage(String message, Color color) {
+        globalMessage.setForeground(color);
+        globalMessage.setText(message);
     }
 
     /** Mémorise uniquement le login après authentification réussie, jamais le mot de passe. */
     public void rememberSuccessfulLogin(String login) {
-        if (login == null || login.isBlank()) return;
-        var normalized = login.trim();
         if (rememberMe.isSelected()) {
-            PREFERENCES.put(LAST_LOGIN_KEY, normalized);
-            PREFERENCES.putBoolean(REMEMBER_ME_KEY, true);
-        } else {
-            PREFERENCES.remove(LAST_LOGIN_KEY);
-            PREFERENCES.putBoolean(REMEMBER_ME_KEY, false);
+            rememberedLogin.save(login);
         }
-    }
-
-    private void restoreRememberedCredentials() {
-        var remembered = PREFERENCES.getBoolean(REMEMBER_ME_KEY, false);
-        rememberMe.setSelected(remembered);
-        if (!remembered) return;
-        loginField.setText(PREFERENCES.get(LAST_LOGIN_KEY, ""));
     }
 
     private JPanel buildRoot() {
@@ -156,17 +168,41 @@ public class LoginUI extends JFrame {
         card.add(buildPasswordRow());
         card.add(passwordError);
         rememberMe = new JCheckBox("Se souvenir de mon identifiant");
+        rememberMe.addActionListener(event -> {
+            if (!rememberMe.isSelected() && !rememberedLogin.forget()) {
+                showGlobalError("Impossible d'effacer l'identifiant mémorisé sur cet appareil.");
+            }
+        });
         rememberMe.setOpaque(false);
         rememberMe.setFont(Theme.font(java.awt.Font.PLAIN, 13));
         rememberMe.setForeground(Theme.TEXT_MUTED);
         rememberMe.setAlignmentX(Component.LEFT_ALIGNMENT);
         card.add(Box.createVerticalStrut(Theme.SPACE_XS));
-        card.add(rememberMe);
+        var options = new JPanel(new BorderLayout());
+        options.setOpaque(false);
+        options.setAlignmentX(Component.LEFT_ALIGNMENT);
+        options.add(rememberMe, BorderLayout.WEST);
+        recoveryLink.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 2));
+        recoveryLink.setContentAreaFilled(false);
+        recoveryLink.setForeground(Theme.PRIMARY);
+        recoveryLink.setFont(Theme.font(Font.BOLD, 13));
+        recoveryLink.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        recoveryLink.setVisible(false);
+        options.add(recoveryLink, BorderLayout.EAST);
+        options.setMaximumSize(new Dimension(Integer.MAX_VALUE, options.getPreferredSize().height));
+        card.add(options);
 
-        globalError = createErrorLabel(SwingConstants.CENTER);
-        globalError.setAlignmentX(Component.CENTER_ALIGNMENT);
+        globalMessage = new JTextArea(2, 0);
+        globalMessage.setEditable(false);
+        globalMessage.setFocusable(false);
+        globalMessage.setOpaque(false);
+        globalMessage.setFont(Theme.errorFont());
+        globalMessage.setLineWrap(true);
+        globalMessage.setWrapStyleWord(true);
+        globalMessage.setAlignmentX(Component.LEFT_ALIGNMENT);
+        globalMessage.setMaximumSize(new Dimension(Integer.MAX_VALUE, globalMessage.getPreferredSize().height));
         card.add(Box.createVerticalStrut(Theme.SPACE_SM));
-        card.add(globalError);
+        card.add(globalMessage);
         card.add(Box.createVerticalGlue());
         card.add(buildButtons());
 
@@ -194,7 +230,7 @@ public class LoginUI extends JFrame {
         var icon = new JLabel(Theme.icon(Theme.Icon.LOCK, 38));
         icon.setBorder(new EmptyBorder(0, 0, 0, Theme.SPACE_SM));
 
-        var passwordInput = new PasswordInputPanel("Mot de passe");
+        passwordInput = new PasswordInputPanel("Mot de passe");
         passwordField = passwordInput.getField();
         passwordError = createErrorLabel(SwingConstants.LEFT);
 

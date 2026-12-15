@@ -1,6 +1,10 @@
 package ma.dentalPro.ui.modules.authentication.view;
 
 import java.awt.*;
+import java.util.function.Consumer;
+import ma.dentalPro.ui.modules.authentication.controller.impl.BackgroundTask;
+import ma.dentalPro.service.shared.exception.ServiceException;
+import ma.dentalPro.service.security.authorization.AccessDeniedException;
 import javax.swing.*;
 import ma.dentalPro.dto.security.authentication.PasswordChangeRequest;
 import ma.dentalPro.service.security.authentication.api.AuthService;
@@ -15,8 +19,8 @@ public final class PasswordChangeDialog extends JDialog {
     private final PasswordInputPanel confirmation = new PasswordInputPanel("Confirmer le nouveau mot de passe");
     private final JLabel error = new JLabel(" ");
 
-    private PasswordChangeDialog(Component owner, AuthService service) {
-        super(javax.swing.SwingUtilities.getWindowAncestor(owner), "Changer le mot de passe",
+    private PasswordChangeDialog(Component owner, Consumer<PasswordChangeRequest> change, Runnable denied) {
+        super(owner instanceof Window window ? window : SwingUtilities.getWindowAncestor(owner), "Changer le mot de passe",
                 ModalityType.APPLICATION_MODAL);
         setMinimumSize(new Dimension(560, 480));
         setSize(620, 520);
@@ -24,11 +28,16 @@ public final class PasswordChangeDialog extends JDialog {
         setLayout(new BorderLayout());
         add(header(), BorderLayout.NORTH);
         add(form(), BorderLayout.CENTER);
-        add(footer(service), BorderLayout.SOUTH);
+        add(footer(change, denied), BorderLayout.SOUTH);
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
     }
 
     public static void show(Component owner, AuthService service) {
-        new PasswordChangeDialog(owner, service).setVisible(true);
+        new PasswordChangeDialog(owner, service::changePassword, () -> {}).setVisible(true);
+    }
+
+    public static void show(Component owner, Consumer<PasswordChangeRequest> change, Runnable denied) {
+        new PasswordChangeDialog(owner, change, denied).setVisible(true);
     }
 
     private JPanel header() {
@@ -55,27 +64,43 @@ public final class PasswordChangeDialog extends JDialog {
         return panel;
     }
 
-    private JPanel footer(AuthService service) {
+    private JPanel footer(Consumer<PasswordChangeRequest> change, Runnable denied) {
         var panel = new JPanel(new FlowLayout(FlowLayout.RIGHT, Theme.SPACE_SM, 0));
         panel.setBackground(Theme.SURFACE);
         panel.setBorder(BorderFactory.createEmptyBorder(12, Theme.SPACE_LG, 12, Theme.SPACE_LG));
         var cancel = Theme.actionButton("Annuler", Theme.Symbol.CANCEL_ACTION, false);
         var save = Theme.actionButton("Modifier le mot de passe", Theme.Symbol.SAVE, true);
         cancel.addActionListener(event -> dispose());
-        save.addActionListener(event -> changePassword(service));
+        save.addActionListener(event -> {
+            var request = new PasswordChangeRequest(new String(oldPassword.getPassword()),
+                    new String(newPassword.getPassword()), new String(confirmation.getPassword()));
+            save.setEnabled(false);
+            cancel.setEnabled(false);
+            setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+            BackgroundTask.run(() -> {
+                change.accept(request);
+                return null;
+            }, ignored -> {
+                if (!isDisplayable()) return;
+                dispose();
+                Alert.success(getOwner(), "Mot de passe modifié avec succès.");
+            }, failure -> {
+                if (!isDisplayable()) return;
+                if (failure instanceof AccessDeniedException) {
+                    dispose();
+                    denied.run();
+                    return;
+                }
+                setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+                save.setEnabled(true);
+                cancel.setEnabled(true);
+                error.setText(failure instanceof ServiceException ? failure.getMessage()
+                        : "Modification impossible. Veuillez réessayer.");
+            });
+        });
         panel.add(cancel); panel.add(save); return panel;
     }
 
-    private void changePassword(AuthService service) {
-        try {
-            service.changePassword(new PasswordChangeRequest(new String(oldPassword.getPassword()),
-                    new String(newPassword.getPassword()), new String(confirmation.getPassword())));
-            dispose();
-            Alert.success(getOwner(), "Mot de passe modifié avec succès.");
-        } catch (RuntimeException exception) {
-            error.setText(exception.getMessage());
-        }
-    }
 
     private JLabel caption(String text) {
         var label = new JLabel(text);

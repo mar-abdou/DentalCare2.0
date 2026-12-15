@@ -1,6 +1,8 @@
 package ma.dentalPro.ui.modules.patient.view;
 
 import java.awt.*;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import javax.swing.*;
 
 import ma.dentalPro.config.ApplicationContext;
@@ -97,8 +99,10 @@ public class PatientWorkspaceFrame extends JFrame
 
         configurePatientContext();
 
+        var remaining = Duration.between(LocalDateTime.now(),
+                principal.sessionStartedAt().plus(AuthService.SESSION_TIMEOUT));
         sessionTimer = new javax.swing.Timer(
-                30 * 60_000,
+                Math.clamp(remaining.toMillis(), 0, (int) AuthService.SESSION_TIMEOUT.toMillis()),
                 event -> expireSession()
         );
 
@@ -654,6 +658,10 @@ public class PatientWorkspaceFrame extends JFrame
 
                     var updatedPrincipal =
                             authService.getCurrentPrincipal();
+                    if (updatedPrincipal == null) {
+                        expireSession();
+                        return;
+                    }
 
                     var refreshed =
                             new PatientWorkspaceFrame(

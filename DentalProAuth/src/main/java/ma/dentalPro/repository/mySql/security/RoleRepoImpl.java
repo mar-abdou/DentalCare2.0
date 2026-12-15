@@ -125,17 +125,22 @@ public class RoleRepoImpl implements RoleRepo {
         }
     }
 
+    // La même matrice s'applique aux codes de session et aux libellés du profil.
+    private static final String EFFECTIVE_PRIVILEGES = """
+            FROM privileges p
+            JOIN role_privileges rp ON rp.id_privilege = p.id_privilege
+            JOIN roles r ON r.id_role = rp.id_role
+            WHERE rp.id_role = ?
+              AND (r.type <> 'ADMIN' OR p.code NOT LIKE 'PATIENT!_%' ESCAPE '!')
+              AND (r.type = 'MEDECIN' OR p.code NOT LIKE 'MEDICAL!_%' ESCAPE '!')
+              AND (r.type = 'ADMIN' OR p.code <> 'ADMIN_DASHBOARD_READ')
+            """;
+
     @Override
     public List<String> getPrivileges(Long roleId) {
         var privileges = new ArrayList<String>();
         if (roleId == null) return privileges;
-        var sql = """
-                SELECT p.code
-                FROM privileges p
-                JOIN role_privileges rp ON rp.id_privilege = p.id_privilege
-                WHERE rp.id_role = ?
-                ORDER BY p.code
-                """;
+        var sql = "SELECT p.code " + EFFECTIVE_PRIVILEGES + " ORDER BY p.code";
         PreparedStatement statement = null;
         ResultSet resultSet = null;
         try {
@@ -155,13 +160,7 @@ public class RoleRepoImpl implements RoleRepo {
     public List<String> getPrivilegeLabels(Long roleId) {
         var labels = new ArrayList<String>();
         if (roleId == null) return labels;
-        var sql = """
-                SELECT p.libelle
-                FROM privileges p
-                JOIN role_privileges rp ON rp.id_privilege = p.id_privilege
-                WHERE rp.id_role = ?
-                ORDER BY p.libelle
-                """;
+        var sql = "SELECT p.libelle " + EFFECTIVE_PRIVILEGES + " ORDER BY p.libelle";
         PreparedStatement statement = null;
         ResultSet resultSet = null;
         try {

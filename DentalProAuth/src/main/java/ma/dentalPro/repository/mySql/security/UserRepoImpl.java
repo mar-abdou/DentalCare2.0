@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -37,6 +38,11 @@ public class UserRepoImpl implements UserRepo {
             LEFT JOIN administrateurs a ON a.id_utilisateur = u.id_utilisateur
             """;
 
+    private static final String ACTIVE_ACCOUNT = """
+            NOT EXISTS (SELECT 1 FROM staff s
+                        WHERE s.id_utilisateur = utilisateurs.id_utilisateur AND s.actif = FALSE)
+            """;
+
     private final Connection connection;
     private final RoleRepo roleRepo;
 
@@ -67,6 +73,60 @@ public class UserRepoImpl implements UserRepo {
                 "SELECT " + SELECT_COLUMNS + USER_FROM + " WHERE u.login = ?",
                 login.trim()
         );
+    }
+
+    @Override
+    public boolean isActive(Long userId) {
+        return activeAccountExists("id_utilisateur = ?", userId);
+    }
+
+    @Override
+    public boolean isActiveWithPasswordHash(Long userId, String hash) {
+        return activeAccountExists("id_utilisateur = ? AND mot_de_passe = ?", userId, hash);
+    }
+
+    private boolean activeAccountExists(String predicate, Object... values) {
+        var sql = "SELECT 1 FROM utilisateurs WHERE " + predicate + " AND " + ACTIVE_ACCOUNT;
+        try (var statement = JdbcUtil.prepareStatement(connection, sql, false, values);
+             var result = statement.executeQuery()) {
+            return result.next();
+        } catch (SQLException e) {
+            throw JdbcUtil.dataAccessException("Impossible de vérifier le statut du compte", e);
+        }
+    }
+
+    @Override
+    public boolean updateLastLogin(Long userId, LocalDateTime lastLogin) {
+        return updateActiveAccount("""
+                UPDATE utilisateurs SET last_login_date = ? WHERE id_utilisateur = ? AND
+                """, lastLogin, userId);
+    }
+
+    @Override
+    public boolean updateProfile(Utilisateur user) {
+        return updateActiveAccount("""
+                UPDATE utilisateurs SET nom = ?, prenom = ?, email = ?, adresse = ?, cin = ?,
+                    tel = ?, sexe = ?, date_naissance = ?
+                WHERE id_utilisateur = ? AND
+                """, user.getNom(), user.getPrenom(), user.getEmail(), user.getAdresse(),
+                user.getCin(), user.getTel(), user.getSexe() == null ? null : user.getSexe().name(),
+                user.getDateNaissance(), user.getId());
+    }
+
+    @Override
+    public boolean updatePassword(Long userId, String currentHash, String newHash) {
+        return updateActiveAccount("""
+                UPDATE utilisateurs SET mot_de_passe = ?
+                WHERE id_utilisateur = ? AND mot_de_passe = ? AND
+                """, newHash, userId, currentHash);
+    }
+
+    private boolean updateActiveAccount(String sql, Object... parameters) {
+        try (var statement = JdbcUtil.prepareStatement(connection, sql + ACTIVE_ACCOUNT, false, parameters)) {
+            return statement.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw JdbcUtil.dataAccessException("Erreur pendant la mise à jour du compte", e);
+        }
     }
 
     /**
@@ -124,6 +184,7 @@ public class UserRepoImpl implements UserRepo {
         }
     }
 
+    /** Les rôles existants sont gérés séparément par le RoleRepo. */
     @Override
     public boolean update(Utilisateur utilisateur) {
         if (utilisateur == null || utilisateur.getId() == null) return false;
@@ -143,10 +204,6 @@ public class UserRepoImpl implements UserRepo {
                     connection, sql, false, parameters.toArray());
             var affectedRows = statement.executeUpdate();
             JdbcUtil.logAffectedRows("Modification de l'utilisateur", affectedRows);
-            if (affectedRows > 0 && utilisateur.getRole() != null
-                    && utilisateur.getRole().getId() != null) {
-                replaceUserRole(utilisateur.getId(), utilisateur.getRole().getId());
-            }
             if (affectedRows > 0) syncSpecialization(utilisateur);
             return affectedRows > 0;
         } catch (SQLException e) {
@@ -275,9 +332,4 @@ public class UserRepoImpl implements UserRepo {
         }
     }
 
-    private void replaceUserRole(Long utilisateurId, Long roleId) {
-        var roles = roleRepo.findRolesByUtilisateurId(utilisateurId);
-        roles.forEach(role -> roleRepo.removeRoleFromUser(utilisateurId, role.getId()));
-        roleRepo.assignRoleToUser(utilisateurId, roleId);
-    }
 }

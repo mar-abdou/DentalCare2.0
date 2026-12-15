@@ -1,11 +1,12 @@
 package ma.dentalPro.service.security.authentication.impl;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import lombok.Data;
-import lombok.RequiredArgsConstructor;
+import ma.dentalPro.domain.enums.RoleType;
 import ma.dentalPro.domain.users.*;
 import ma.dentalPro.dto.security.authentication.*;
 import ma.dentalPro.repository.api.security.RoleRepo;
@@ -14,16 +15,37 @@ import ma.dentalPro.service.security.authentication.api.AuthService;
 import ma.dentalPro.service.security.authentication.api.LoginFormValidator;
 import ma.dentalPro.service.security.authentication.api.PasswordEncoder;
 import ma.dentalPro.service.shared.exception.ServiceException;
+import ma.dentalPro.shared.RepositoryException;
 import ma.dentalPro.shared.consoleLog.ConsoleLogger;
 
-@Data @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
+
+    private static final String INVALID_CREDENTIALS = "Login ou mot de passe incorrect";
 
     private final UserRepo userDao;
     private final RoleRepo roleDao;
     private final LoginFormValidator validator;
     private final PasswordEncoder passwordEncoder;
-    private volatile UserPrincipal currentPrincipal;
+    private final Clock clock;
+    private Session currentSession;
+
+    public AuthServiceImpl(UserRepo userDao, RoleRepo roleDao, LoginFormValidator validator,
+                           PasswordEncoder passwordEncoder) {
+        this(userDao, roleDao, validator, passwordEncoder, Clock.systemDefaultZone());
+    }
+
+    AuthServiceImpl(UserRepo userDao, RoleRepo roleDao, LoginFormValidator validator,
+                    PasswordEncoder passwordEncoder, Clock clock) {
+        this.userDao = userDao;
+        this.roleDao = roleDao;
+        this.validator = validator;
+        this.passwordEncoder = passwordEncoder;
+        this.clock = clock;
+    }
+
+    private record RoleAssignment(Long id, RoleType type, List<String> privileges) {}
+
+    private record Session(UserPrincipal principal, Instant expiresAt, List<RoleAssignment> roles, String passwordHash) {}
 
     /**
      * Exécute le processus complet d'authentification et construit une session
@@ -33,7 +55,8 @@ public class AuthServiceImpl implements AuthService {
      * @return succès avec un {@link UserPrincipal}, ou échec avec ses messages
      */
     @Override
-    public AuthResult authenticate(AuthRequest request) {
+    public synchronized AuthResult authenticate(AuthRequest request) {
+        currentSession = null;
         ConsoleLogger.info("Call for Authentification Service ...");
 
         // Étape 1 : valider le format des données avant tout accès à la base.
@@ -51,7 +74,7 @@ public class AuthServiceImpl implements AuthService {
         Utilisateur user = userDao.findByLogin(normalizedLogin);
         if (user == null) {
             ConsoleLogger.warn("Authentification refusée : identifiants incorrects");
-            return AuthResult.failure("Login ou mot de passe incorrect");
+            return AuthResult.failure(INVALID_CREDENTIALS);
         }
 
         // Étape 3 : comparer le mot de passe saisi avec le hash BCrypt stocké.
@@ -59,68 +82,87 @@ public class AuthServiceImpl implements AuthService {
                 request.password(),
                 user.getMotDePasse()
         );
-        if (!passwordMatches) {
+        if (!passwordMatches || !userDao.isActive(user.getId())) {
             ConsoleLogger.warn("Authentification refusée : identifiants incorrects");
-            return AuthResult.failure("Login ou mot de passe incorrect");
+            return AuthResult.failure(INVALID_CREDENTIALS);
         }
 
-        // Étape 4 : récupérer et valider le rôle nécessaire à l'autorisation.
-        var role = user.getRole();
-        if (role == null) {
-            var roles = roleDao.findRolesByUtilisateurId(user.getId());
-            role = roles.isEmpty() ? null : roles.getFirst();
-            user.setRole(role);
-        }
-        if (role == null || role.getType() == null) {
+        // Le premier rôle reste le rôle effectif de l'application.
+        var roles = loadRoleAssignments(user.getId());
+        if (roles.isEmpty() || roles.getFirst().type() == null) {
             ConsoleLogger.error("Authentification refusée : aucun rôle valide pour l'utilisateur");
             return AuthResult.failure("Compte sans rôle actif. Contactez un administrateur.");
         }
+        var role = roles.getFirst();
 
-        // Étape 5 : charger les privilèges du rôle s'ils ne sont pas déjà présents.
-        List<String> privileges = role.getPrivileges();
-        if (privileges == null || privileges.isEmpty()) {
-            privileges = roleDao.getPrivileges(role.getId());
-            role.setPrivileges(privileges);
+        var startedAt = clock.instant();
+        var sessionStartedAt = LocalDateTime.ofInstant(startedAt, clock.getZone());
+        if (!userDao.updateLastLogin(user.getId(), sessionStartedAt)) {
+            return AuthResult.failure(INVALID_CREDENTIALS);
         }
 
-        // Étape 6 : conserver la connexion précédente puis horodater la session courante.
-        var previousLogin = user.getLastLoginDate();
-        var sessionStartedAt = LocalDateTime.now();
-        user.setLastLoginDate(sessionStartedAt);
-        userDao.update(user);
-
-        // Étape 7 : créer une représentation de session ne contenant aucun mot de passe.
         UserPrincipal principal = new UserPrincipal(
                 user.getId(),
                 user.getNom(),
                 user.getEmail(),
                 user.getLogin(),
-                role.getType(),
+                role.type(),
                 user.getSexe(),
-                List.copyOf(privileges),
-                previousLogin,
+                role.privileges(),
+                user.getLastLoginDate(),
                 sessionStartedAt
         );
 
-        // Étape 8 : retourner le résultat d'authentification au contrôleur.
         ConsoleLogger.info("Authentification réussie ^_^");
-        currentPrincipal = principal;
+        currentSession = new Session(principal, startedAt.plus(SESSION_TIMEOUT), roles, user.getMotDePasse());
         return AuthResult.success(principal);
     }
 
-    @Override public void logout() {
-        currentPrincipal = null;
+    @Override public synchronized void logout() {
+        currentSession = null;
         ConsoleLogger.info("Session utilisateur terminée");
     }
 
-    @Override public UserPrincipal getCurrentPrincipal() { return currentPrincipal; }
+    @Override public synchronized UserPrincipal getCurrentPrincipal() {
+        var session = currentSession;
+        if (session == null) return null;
+        if (hasExpired(session)) {
+            currentSession = null;
+            return null;
+        }
 
-    @Override public UserProfileDto getCurrentProfile() {
+        var userId = session.principal().id();
+        try {
+            if (userDao.isActiveWithPasswordHash(userId, session.passwordHash())
+                    && session.roles().equals(loadRoleAssignments(userId))
+                    && !hasExpired(session)) {
+                return session.principal();
+            }
+        } catch (RepositoryException e) {
+            ConsoleLogger.warn("Impossible de vérifier la session utilisateur");
+        }
+        currentSession = null;
+        return null;
+    }
+
+    private boolean hasExpired(Session session) {
+        return !clock.instant().isBefore(session.expiresAt());
+    }
+
+    private List<RoleAssignment> loadRoleAssignments(Long userId) {
+        return roleDao.findRolesByUtilisateurId(userId).stream()
+                .map(role -> new RoleAssignment(role.getId(), role.getType(),
+                        List.copyOf(role.getPrivileges() == null
+                                ? roleDao.getPrivileges(role.getId()) : role.getPrivileges())))
+                .toList();
+    }
+
+    @Override public synchronized UserProfileDto getCurrentProfile() {
         var user = requireCurrentUser();
         return toProfile(user);
     }
 
-    @Override public UserProfileDto updateCurrentProfile(UserProfileUpdateRequest request) {
+    @Override public synchronized UserProfileDto updateCurrentProfile(UserProfileUpdateRequest request) {
         if (request == null || request.nom() == null || request.nom().isBlank()) {
             throw new ServiceException("Le nom est obligatoire");
         }
@@ -133,53 +175,59 @@ public class AuthServiceImpl implements AuthService {
         user.setEmail(clean(request.email())); user.setAdresse(clean(request.adresse()));
         user.setCin(clean(request.cin())); user.setTel(clean(request.telephone()));
         user.setSexe(request.sexe()); user.setDateNaissance(request.dateNaissance());
-        if (!userDao.update(user)) throw new ServiceException("Le profil n'a pas été modifié");
-        currentPrincipal = new UserPrincipal(user.getId(), user.getNom(), user.getEmail(),
-                user.getLogin(), currentPrincipal.role(), user.getSexe(), currentPrincipal.privileges(),
-                currentPrincipal.previousLoginAt(), currentPrincipal.sessionStartedAt());
+        if (!userDao.updateProfile(user)) throw new ServiceException("Le profil n'a pas été modifié");
+        var session = currentSession;
+        var principal = session.principal();
+        var updatedPrincipal = new UserPrincipal(user.getId(), user.getNom(), user.getEmail(),
+                user.getLogin(), principal.role(), user.getSexe(), principal.privileges(),
+                principal.previousLoginAt(), principal.sessionStartedAt());
+        currentSession = new Session(updatedPrincipal, session.expiresAt(), session.roles(), session.passwordHash());
         return toProfile(user);
     }
 
-    @Override public void changePassword(PasswordChangeRequest request) {
+    @Override public synchronized void changePassword(PasswordChangeRequest request) {
         if (request == null) throw new ServiceException("Les mots de passe sont obligatoires");
         var user = requireCurrentUser();
         if (!passwordEncoder.matches(request.oldPassword(), user.getMotDePasse())) {
             throw new ServiceException("L'ancien mot de passe est incorrect");
         }
-        if (request.newPassword() == null || request.newPassword().length() < 8) {
-            throw new ServiceException("Le nouveau mot de passe doit contenir au moins 8 caractères");
-        }
+        var validationError = PasswordPolicy.validateNewPassword(user.getLogin(), request.newPassword());
+        if (validationError != null) throw new ServiceException(validationError);
         if (!request.newPassword().equals(request.newPasswordConfirmation())) {
             throw new ServiceException("La confirmation du nouveau mot de passe est différente");
         }
         if (passwordEncoder.matches(request.newPassword(), user.getMotDePasse())) {
             throw new ServiceException("Le nouveau mot de passe doit être différent de l'ancien");
         }
-        user.setMotDePasse(passwordEncoder.encode(request.newPassword()));
-        if (!userDao.update(user)) throw new ServiceException("Le mot de passe n'a pas été modifié");
+        var newHash = passwordEncoder.encode(request.newPassword());
+        if (!userDao.updatePassword(user.getId(), user.getMotDePasse(), newHash)) {
+            throw new ServiceException("Le mot de passe n'a pas été modifié");
+        }
+        var session = currentSession;
+        currentSession = new Session(session.principal(), session.expiresAt(), session.roles(), newHash);
     }
 
     private Utilisateur requireCurrentUser() {
-        var principal = currentPrincipal;
+        var principal = getCurrentPrincipal();
         if (principal == null) throw new ServiceException("Aucune session utilisateur active");
         var user = userDao.findById(principal.id());
-        if (user == null) throw new ServiceException("Utilisateur connecté introuvable");
+        if (user == null) {
+            currentSession = null;
+            throw new ServiceException("Utilisateur connecté introuvable");
+        }
         return user;
     }
 
     private UserProfileDto toProfile(Utilisateur user) {
         var details = professionalDetails(user);
-        var privilegeLabels = List.<String>of();
-        if (currentPrincipal != null && currentPrincipal.role() != null) {
-            var role = roleDao.findByType(currentPrincipal.role());
-            if (role != null) privilegeLabels = List.copyOf(roleDao.getPrivilegeLabels(role.getId()));
-        }
+        var principal = currentSession.principal();
+        var privilegeLabels = List.copyOf(roleDao.getPrivilegeLabels(currentSession.roles().getFirst().id()));
         return new UserProfileDto(user.getId(), user.getNom(), user.getPrenom(), user.getEmail(),
                 user.getAdresse(), user.getCin(), user.getTel(), user.getSexe(), user.getLogin(),
                 user.getDateNaissance(), user.getAvatar(),
-                currentPrincipal == null ? null : currentPrincipal.role(),
-                currentPrincipal == null ? user.getLastLoginDate() : currentPrincipal.previousLoginAt(),
-                currentPrincipal == null ? null : currentPrincipal.sessionStartedAt(),
+                principal.role(),
+                principal.previousLoginAt(),
+                principal.sessionStartedAt(),
                 privilegeLabels,
                 java.util.Collections.unmodifiableMap(new LinkedHashMap<>(details)));
     }

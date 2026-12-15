@@ -13,9 +13,6 @@ public class LoginFormValidatorImpl implements LoginFormValidator {
     private static final int LOGIN_MIN = 3;
     private static final int LOGIN_MAX = 60;
 
-    private static final int PASSWORD_MIN = 4;
-    private static final int PASSWORD_MAX = 128;
-
     // Optionnel : si tu acceptes email OU username
     private static final Pattern EMAIL =
             Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
@@ -45,7 +42,6 @@ public class LoginFormValidatorImpl implements LoginFormValidator {
         }
 
         String login = normalize(request.login());
-        String password = request.password(); // ne pas trim un mot de passe
 
         // 2) LOGIN validations
         if (login == null || login.isEmpty()) {
@@ -70,32 +66,9 @@ public class LoginFormValidatorImpl implements LoginFormValidator {
             }
         }
 
-        // 3) PASSWORD validations
-        if (password == null || password.isBlank()) {
-            errors.put("password", "Mot de passe est obligatoire.");
-        } else {
-            if (password.length() < PASSWORD_MIN) {
-                errors.put("password", "Mot de passe doit contenir au moins " + PASSWORD_MIN + " caractères.");
-            } else if (password.length() > PASSWORD_MAX) {
-                errors.put("password", "Mot de passe est trop long (max " + PASSWORD_MAX + ").");
-            } else if (containsControlChars(password)) {
-                errors.put("password", "Mot de passe contient des caractères invalides.");
-            } else {
-                // Options sécurité (active/désactive selon ta politique)
-                if (!hasUpper(password)) errors.put("password", "Mot de passe doit contenir au moins une majuscule.");
-                else if (!hasLower(password)) errors.put("password", "Mot de passe doit contenir au moins une minuscule.");
-                else if (!hasDigit(password)) errors.put("password", "Mot de passe doit contenir au moins un chiffre.");
-                else if (!hasSpecial(password)) errors.put("password", "Mot de passe doit contenir au moins un caractère spécial.");
-            }
-        }
-
-        // 4) Bonus : erreurs “métier”/cohérence
-        // Exemple : login == password (mauvaise pratique)
-        if (login != null && password != null && !login.isEmpty() && !password.isBlank()) {
-            if (login.equals(password)) {
-                errors.put("_global", "Login et mot de passe ne doivent pas être identiques.");
-            }
-        }
+        // Les règles de création de mot de passe ne bloquent pas les comptes existants.
+        var passwordError = PasswordPolicy.validateLoginPassword(request.password());
+        if (passwordError != null) errors.put("password", passwordError);
 
         return errors;
     }
@@ -117,38 +90,4 @@ public class LoginFormValidatorImpl implements LoginFormValidator {
         return false;
     }
 
-    /**
-     * Vérifie la présence d'au moins une lettre majuscule.
-     */
-    private boolean hasUpper(String s) {
-        for (int i = 0; i < s.length(); i++) if (Character.isUpperCase(s.charAt(i))) return true;
-        return false;
-    }
-
-    /**
-     * Vérifie la présence d'au moins une lettre minuscule.
-     */
-    private boolean hasLower(String s) {
-        for (int i = 0; i < s.length(); i++) if (Character.isLowerCase(s.charAt(i))) return true;
-        return false;
-    }
-
-    /**
-     * Vérifie la présence d'au moins un chiffre.
-     */
-    private boolean hasDigit(String s) {
-        for (int i = 0; i < s.length(); i++) if (Character.isDigit(s.charAt(i))) return true;
-        return false;
-    }
-
-    /**
-     * Vérifie la présence d'au moins un caractère spécial non blanc.
-     */
-    private boolean hasSpecial(String s) {
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (!Character.isLetterOrDigit(c) && !Character.isWhitespace(c)) return true;
-        }
-        return false;
-    }
 }
